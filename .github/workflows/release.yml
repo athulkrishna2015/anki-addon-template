@@ -101,17 +101,24 @@ jobs:
           name: ankiaddon
           path: .
 
+      # Leave ANKIWEB_ADDON_ID unset for the first publish: the action then
+      # creates a new listing and prints its ID in the next step. Set the
+      # repository variable to that ID so later releases update the listing.
       - name: Upload to AnkiWeb
+        id: ankiweb
         uses: athulkrishna2015/ankiweb-api@v1
         with:
           username: ${{ secrets.ANKIWEB_USERNAME }}
           password: ${{ secrets.ANKIWEB_PASSWORD }}
-          addon-id: ${{ vars.ANKIWEB_ADDON_ID || '1234567890' }}
+          addon-id: ${{ vars.ANKIWEB_ADDON_ID }}
           title: "My Addon"
-          tags: "anki, productivity"
+          tags: "anki productivity"   # space-separated, not commas
           support-page: "https://github.com/your-name/my-addon"
           branches: |
             2.1.1-26.05+
           addon-files: |
             my_addon.ankiaddon
           description-file: README.md
+
+      - name: Report AnkiWeb add-on ID
+        run: echo "Published AnkiWeb add-on ID = ${{ steps.ankiweb.outputs.addon-id }}"

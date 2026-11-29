@@ -87,7 +87,7 @@ python3 make_ankiaddon.py --clean          # remove older packages first
 - [ ] Replace the demo callbacks in `addon/main.py`; extend `addon/ui.py` if needed.
 - [ ] Symlink `addon/` into Anki and smoke-test in a real profile.
 - [ ] Run the tests and build the `.ankiaddon`; install it from file to test the package.
-- [ ] Create the AnkiWeb listing first to obtain your numeric add-on ID, then publish.
+- [ ] Set `ANKIWEB_USERNAME` / `ANKIWEB_PASSWORD` secrets; publish once to get the ID, then set the `ANKIWEB_ADDON_ID` variable ([guide](docs/ankiweb.md)).
 - [ ] Update `changelog.md` and tag `vX.Y.Z` for every release.
 
 ## Conventions to keep
