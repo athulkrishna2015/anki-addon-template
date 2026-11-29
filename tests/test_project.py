@@ -5,10 +5,12 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import types
 import unittest
+import zipfile
 from datetime import datetime
 from pathlib import Path
 
@@ -88,6 +90,28 @@ class TestPackaging(unittest.TestCase):
         patterns = ["__pycache__/", "addon/meta.json"]
         self.assertTrue(packaging.is_ignored(root / "addon" / "meta.json", root, patterns))
         self.assertFalse(packaging.is_ignored(root / "addon" / "config.json", root, patterns))
+
+    def test_meta_backups_never_packaged(self):
+        root = Path(packaging.__file__).resolve().parent
+        manifest_path = root / "addon" / "manifest.json"
+        version_path = root / "addon" / "VERSION"
+        original_manifest = manifest_path.read_text(encoding="utf-8")
+        original_version = version_path.read_text(encoding="utf-8")
+        backup = root / "addon" / "meta.json.bak"
+        backup.write_text('{"last_seen_version": "9.9.9"}', encoding="utf-8")
+        try:
+            self.assertEqual(packaging.create_ankiaddon("0.0.0"), 0)
+            packages = list(root.glob("my_addon_v0.0.0_*.ankiaddon"))
+            self.assertEqual(len(packages), 1)
+            names = set(zipfile.ZipFile(packages[0]).namelist())
+            self.assertNotIn("meta.json.bak", names)
+            self.assertIn("__init__.py", names)
+        finally:
+            backup.unlink(missing_ok=True)
+            for package in root.glob("my_addon_v0.0.0_*.ankiaddon"):
+                package.unlink()
+            manifest_path.write_text(original_manifest, encoding="utf-8")
+            version_path.write_text(original_version, encoding="utf-8")
 
 
 class TestConfig(unittest.TestCase):
@@ -182,14 +206,15 @@ class TestUpdateWelcome(unittest.TestCase):
 
 class TestScaffold(unittest.TestCase):
     def test_mapping_contains_all_placeholders(self):
-        mapping = scaffold.build_mapping("Cool Cards", "cool_cards", "999", "0.2.0")
+        mapping = scaffold.build_mapping("Cool Cards", "cool_cards", "999", "0.2.0", "octocat")
         self.assertEqual(mapping["My Addon"], "Cool Cards")
         self.assertEqual(mapping["my_addon"], "cool_cards")
         self.assertEqual(mapping["1234567890"], "999")
         self.assertEqual(mapping["0.1.0"], "0.2.0")
+        self.assertEqual(mapping["your-name"], "octocat")
 
     def test_generated_project_is_replaced(self):
-        mapping = scaffold.build_mapping("Cool Cards", "cool_cards", "999", "0.2.0")
+        mapping = scaffold.build_mapping("Cool Cards", "cool_cards", "999", "0.2.0", "octocat")
         with tempfile.TemporaryDirectory() as tmp:
             dest = Path(tmp) / "cool-cards"
             self.assertEqual(scaffold.scaffold(dest, mapping), 0)
@@ -200,7 +225,17 @@ class TestScaffold(unittest.TestCase):
             self.assertIn("Cool Cards", (dest / "README.md").read_text(encoding="utf-8"))
             self.assertTrue((dest / "addon" / "Support" / "README.md").exists())
             self.assertFalse((dest / "addon" / "Support" / "UPI.jpg").exists())
-            self.assertFalse((dest / "scaffold.py").exists())
+            self.assertTrue((dest / "scaffold.py").exists())
+            # Run one targeted generated test; a full discover would recurse
+            # into this very assertion inside the generated copy.
+            result = subprocess.run(
+                [
+                    sys.executable, "-m", "unittest", "discover", "-s", "tests",
+                    "-p", "test_project.py", "-k", "test_defaults",
+                ],
+                cwd=dest, capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_template_itself_unchanged(self):
         manifest = json.loads((scaffold.TEMPLATE_ROOT / "addon" / "manifest.json").read_text(encoding="utf-8"))

@@ -74,7 +74,7 @@ def process_log_file(path: str, level: str, search: str) -> dict:
     """Stream the file, group multi-line records, filter, and cap the render."""
     needle = (search or "").strip().lower()
     total = matched = 0
-    level_filter = "INFO" if level == "ALL" else level
+    level_filter = "ALL" if level == "ALL" else level
     kept = deque(maxlen=LOG_RENDER_CAP)
 
     with open(path, "r", encoding="utf-8", errors="replace") as handle:
@@ -231,7 +231,17 @@ class LogTabMixin:
         self._log_fingerprint = None
         self.load_log()
 
+    def _alive(self) -> bool:
+        try:
+            from aqt.qt import sip
+
+            return not sip.isdeleted(self) and not sip.isdeleted(self.log_view)
+        except Exception:
+            return True
+
     def load_log(self):
+        if not self._alive():
+            return
         path = self._current_log_path()
         self.log_path_edit.setText(os.path.abspath(path))
         if not os.path.exists(path):
@@ -248,12 +258,15 @@ class LogTabMixin:
             return
         self._log_gen = getattr(self, "_log_gen", 0) + 1
         generation = self._log_gen
+        # Reserve the fingerprint before dispatch so the 1 s timer does not
+        # pile up duplicate reads while a large log is still being parsed.
+        self._log_fingerprint = fingerprint
 
         def worker():
             return process_log_file(path, level, search)
 
         def apply(result):
-            if generation != getattr(self, "_log_gen", 0):
+            if generation != getattr(self, "_log_gen", 0) or not self._alive():
                 return
             try:
                 result = result.result() if hasattr(result, "result") else result
@@ -263,9 +276,12 @@ class LogTabMixin:
                 )
                 if not self.log_view.textCursor().hasSelection():
                     self.log_view.setHtml(result["html"])
-                self._log_fingerprint = fingerprint
+                else:
+                    # Retry once the user's selection is gone.
+                    self._log_fingerprint = None
             except Exception as exc:
-                self.log_view.setPlainText(f"Error reading log: {exc}")
+                if self._alive():
+                    self.log_view.setPlainText(f"Error reading log: {exc}")
 
         try:
             from aqt import mw

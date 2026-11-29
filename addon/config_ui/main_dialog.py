@@ -11,6 +11,7 @@ from .tab_logs import LogTabMixin
 from .tab_support import SupportTabMixin
 
 _active_dialog = None
+_pending_welcome = False
 
 
 def _current_version() -> str:
@@ -66,6 +67,10 @@ class ConfigDialog(QDialog, GeneralTabMixin, LogTabMixin, SupportTabMixin):
         if self.tabs.tabText(index) == "Logs":
             QTimer.singleShot(0, self.load_log)
 
+    def closeEvent(self, event) -> None:
+        self.log_timer.stop()
+        super().closeEvent(event)
+
     def save(self) -> None:
         config = self.collect_general_values()
         save_config(config)
@@ -74,7 +79,7 @@ class ConfigDialog(QDialog, GeneralTabMixin, LogTabMixin, SupportTabMixin):
 
 
 def on_config_dialog(*args, **kwargs):
-    global _active_dialog
+    global _active_dialog, _pending_welcome
     if _active_dialog is not None:
         try:
             _active_dialog.raise_()
@@ -84,11 +89,24 @@ def on_config_dialog(*args, **kwargs):
             pass
     initial_tab = kwargs.get("initial_tab", "")
     _active_dialog = ConfigDialog(initial_tab=initial_tab)
-    if hasattr(_active_dialog, "exec"):
-        _active_dialog.exec()
-    else:
-        _active_dialog.exec_()
-    _active_dialog = None
+    try:
+        if hasattr(_active_dialog, "exec"):
+            _active_dialog.exec()
+        else:
+            _active_dialog.exec_()
+    finally:
+        _active_dialog = None
+    if initial_tab == "Support" and _pending_welcome:
+        # Mark seen only after the dialog was actually shown.
+        meta = _meta()
+        mark_welcome_seen(meta)
+        try:
+            from aqt import mw
+
+            mw.addonManager.writeAddonMeta(ADDON_PACKAGE, meta)
+        except Exception:
+            pass
+        _pending_welcome = False
 
 
 def welcome_needed(meta: dict) -> bool:
@@ -103,17 +121,39 @@ def mark_welcome_seen(meta: dict) -> None:
 
 
 def check_support_on_update() -> None:
+    global _pending_welcome
     meta = _meta()
-    if not welcome_needed(meta):
+    previous = str(meta.get("last_seen_version", ""))
+    current = _current_version()
+    if previous == current:
         return
-    mark_welcome_seen(meta)
-    try:
-        from aqt import mw
+    if bool(meta.get("supporter_opt_out", False)):
+        # Track the version without showing anything, so unchecking later
+        # does not replay an old welcome.
+        mark_welcome_seen(meta)
+        try:
+            from aqt import mw
 
-        mw.addonManager.writeAddonMeta(ADDON_PACKAGE, meta)
-    except Exception:
-        pass
-    QTimer.singleShot(1200, lambda: on_config_dialog(initial_tab="Support"))
+            mw.addonManager.writeAddonMeta(ADDON_PACKAGE, meta)
+        except Exception:
+            pass
+        return
+    _pending_welcome = True
+
+    def show() -> None:
+        if not _pending_welcome:
+            return
+        try:
+            from aqt import mw
+
+            if mw is None or getattr(mw, "col", None) is None:
+                return
+        except Exception:
+            return
+        on_config_dialog(initial_tab="Support")
+
+    if _pending_welcome:
+        QTimer.singleShot(1200, show)
 
 
 def close_config_dialog() -> None:

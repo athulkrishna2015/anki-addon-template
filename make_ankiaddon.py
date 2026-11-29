@@ -28,6 +28,7 @@ from bump import (
 ADDON_DIR = "addon"
 ALWAYS_INCLUDE = {"config.json"}
 NEVER_INCLUDE = {"meta.json"}
+NEVER_INCLUDE_PREFIXES = ("meta.json.bak",)
 SKIP_SUFFIXES = (".log", ".pyc", ".pyo")
 
 
@@ -118,12 +119,17 @@ def create_ankiaddon(explicit_version: str | None = None, clean: bool = False) -
                 path = Path(folder) / filename
                 if filename in ALWAYS_INCLUDE:
                     pass
-                elif is_ignored(path, root, patterns) or filename in NEVER_INCLUDE:
+                elif (
+                    is_ignored(path, root, patterns)
+                    or filename in NEVER_INCLUDE
+                    or filename.startswith(NEVER_INCLUDE_PREFIXES)
+                ):
                     continue
                 elif filename.endswith(SKIP_SUFFIXES) or ".log." in filename:
                     continue
-                # __init__.py must sit at the ZIP root, hence relative to addon/.
-                archive.write(path, path.relative_to(addon_path))
+                # __init__.py must sit at the ZIP root; POSIX separators are
+                # required on Windows too.
+                archive.write(path, path.relative_to(addon_path).as_posix())
 
     if os.path.exists(final_name):
         os.remove(final_name)

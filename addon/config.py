@@ -42,6 +42,10 @@ def get_raw_config() -> dict[str, Any]:
 
 def save_config(config: dict[str, Any]) -> None:
     config_io.write_pretty_config_preserve_keys(ADDON_PACKAGE, config)
+    # The custom Config dialog writes directly, so Anki's configUpdatedAction
+    # may never fire. Invalidate here so the next read sees the new values.
+    global _cache
+    _cache = None
 
 
 def ensure_defaults() -> dict[str, Any]:

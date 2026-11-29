@@ -11,6 +11,7 @@ import os
 import shutil
 import tempfile
 import threading
+import time
 
 from .constants import ADDON_NAME, ADDON_PACKAGE
 
@@ -22,7 +23,7 @@ except Exception:
     logger = logging.getLogger(ADDON_NAME)
 
 _ADDON_DIR = os.path.dirname(os.path.abspath(__file__))
-_write_lock = threading.Lock()
+_write_lock = threading.RLock()
 
 
 def _meta_path() -> str:
@@ -74,20 +75,28 @@ def resolve_data_file(filename: str) -> str:
             logger.info("Migrated %s to %s", filename, data_dir)
         except Exception as exc:
             logger.error("Could not migrate %s: %s", filename, exc)
-            return old_path
+            try:
+                shutil.copyfile(old_path, new_path)
+            except Exception:
+                pass
+    # Never fall back to the add-on folder: it is wiped on every update.
     return new_path
 
 
 def read_meta_config() -> dict | None:
     """Read config straight from meta.json (bypasses package-name lookup)."""
-    try:
-        with open(_meta_path(), encoding="utf-8") as handle:
-            meta = json.load(handle)
-        config = meta.get("config") if isinstance(meta, dict) else None
-        return config if isinstance(config, dict) else None
-    except Exception as exc:
-        logger.error("Could not read %s: %s", _meta_path(), exc)
-        return None
+    with _write_lock:
+        for attempt in range(3):
+            try:
+                with open(_meta_path(), encoding="utf-8") as handle:
+                    meta = json.load(handle)
+                config = meta.get("config") if isinstance(meta, dict) else None
+                return config if isinstance(config, dict) else None
+            except (OSError, ValueError) as exc:
+                if attempt == 2:
+                    logger.error("Could not read %s: %s", _meta_path(), exc)
+                    return None
+                time.sleep(0.01)
 
 
 def atomic_write_json(path: str, data) -> None:

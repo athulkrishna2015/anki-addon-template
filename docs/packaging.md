@@ -35,7 +35,7 @@ Only `addon/` is zipped, with `__init__.py` at the **archive root**.
 
 - **Included:** `*.py` (including `config_ui/`), `config.json`, `config.md`,
   `manifest.json`, `VERSION`, `Support/` and other runtime assets.
-- **Excluded:** `meta.json` and `meta.json.bak*`, `*.log*`, `user_files/`,
+- **Excluded:** `meta.json` and `meta.json.bak*` (explicitly filtered, not only via `.gitignore`), `*.log*`, `user_files/`,
   `.tmp-*.json`, `__pycache__/`, `*.py[cod]`, `.git/`, anything matched by
   `.gitignore`, and all repository-level files.
 

@@ -7,7 +7,7 @@
 | Settings not applied | `setConfigUpdatedAction` must call `refresh_settings()`; save via the dialog |
 | Config appears lost / defaults returned | Restore `addon/meta.json.bak` / `.bak.1` / `.bak.2`; never hand-truncate meta.json |
 | Config keys disappear after a save | Writes must go through `config_io.write_pretty_config_preserve_keys` |
-| Logs tab empty | Path shown in the tab; confirm `<profile>/my_addon_bin/my_addon.log` exists and level filter is low enough |
+| Logs tab empty | Path shown in the tab; confirm `<profile>/my_addon_bin/my_addon.log` exists; "ALL" shows every level, "INFO" and above otherwise |
 | Log file split across locations | File handler must be (re)bound at `profile_did_open`, not imported at module level |
 | Support tab opens every restart | Check `last_seen_version` and `supporter_opt_out` in `meta.json` |
 | Changes not picked up | Restart Anki / Reload; delete stale `__pycache__/` |

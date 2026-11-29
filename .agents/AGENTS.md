@@ -47,7 +47,16 @@ See [../docs/storage.md](../docs/storage.md).
   with `QTimer.singleShot`.
 - Comment-light code; clear names and docstrings preferred.
 - Never commit or ship `meta.json*`, logs, `user_files/`, `.tmp-*`, caches,
-  `*.ankiaddon`, or payment/QR assets from other projects.
+  `*.ankiaddon`, or payment/QR assets from other projects. `make_ankiaddon.py`
+  filters `meta.json.bak*` explicitly, not just via `.gitignore`.
+- `constants.ADDON_PACKAGE` is derived from `__name__` — never hardcode it, or
+  config writes fail under numeric AnkiWeb folder names.
+- `config.save_config()` invalidates the cached `Settings`; the custom dialog
+  does not trigger Anki's `configUpdatedAction`.
+- Log handler failures must propagate to the startup handler; do not swallow
+  `OSError` in `rebind_file_logging()`.
+- The Logs tab's "ALL" filter must not hide DEBUG; keep the UI alive guard and
+  in-flight fingerprint so closed dialogs and slow reads are safe.
 
 ## Testing
 

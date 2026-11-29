@@ -107,8 +107,13 @@ jobs:
         id: build
         run: |
           set -euo pipefail
-          python3 make_ankiaddon.py "${{ steps.version.outputs.version }}"
-          asset=$(ls my_addon_v*.ankiaddon)
+          python3 make_ankiaddon.py "${{ steps.version.outputs.version }}" --clean
+          mapfile -t artifacts < <(ls my_addon_v*.ankiaddon)
+          if [ "${#artifacts[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one .ankiaddon, found ${#artifacts[@]}" >&2
+            exit 1
+          fi
+          asset="${artifacts[0]}"
           echo "asset=$asset" >> "$GITHUB_OUTPUT"
           echo "Built $asset"
 
@@ -139,7 +144,7 @@ jobs:
       - name: Upload to AnkiWeb
         id: ankiweb
         if: steps.ref.outputs.dry_run != 'true'
-        uses: athulkrishna2015/ankiweb-api@v1
+        uses: athulkrishna2015/ankiweb-api@b10ef2da139047e12a079153417a57aece515de7 # v1
         with:
           username: ${{ secrets.ANKIWEB_USERNAME }}
           password: ${{ secrets.ANKIWEB_PASSWORD }}

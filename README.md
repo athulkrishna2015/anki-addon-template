@@ -22,14 +22,17 @@ It gives you:
 python3 scaffold.py ~/projects/my-addon \
     --name "My Addon" \
     --package my_addon \
-    --id 1234567890        # AnkiWeb id; use 1234567890 until you have one
+    --id 1234567890        # AnkiWeb id; use 1234567890 until you have one \
+    --owner your-name      # GitHub owner used in the support URL
 cd ~/projects/my-addon
 git init && git add . && git commit -m "Initial add-on"
 ```
 
 `scaffold.py` replaces the placeholders `My Addon`, `My_Addon`, `my_addon`,
-`my-addon`, `1234567890` and `0.1.0` in every text file, so the generated
-project is ready to edit. The template folder itself is never modified.
+`my-addon`, `1234567890`, `0.1.0` and `your-name` in every text file (including
+`scaffold.py` itself, which is copied so the generated test suite still runs).
+The template folder is never modified, and runtime `meta.json*` files are never
+copied.
 
 ## Included UX patterns
 

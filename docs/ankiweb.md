@@ -8,7 +8,7 @@ endpoints. Its GitHub Action logs in with your AnkiWeb credentials, uploads the
 support page and supported Anki version ranges in the same request.
 
 - Action: [`athulkrishna2015/ankiweb-api@v1`](https://github.com/athulkrishna2015/ankiweb-api)
-  (the Node engine is the same as upstream `danny900714/upload-anki-addon@v1`).
+  (pinned to the reviewed commit behind `@v1`; the Node engine is the same as upstream `danny900714/upload-anki-addon@v1`).
 - Because it uses a reverse-engineered API, AnkiWeb can change it at any time.
   Rehearse with `dry_run` before a real release and keep a manual upload path
   available.
@@ -49,6 +49,8 @@ Notes:
 
 - Secrets are masked in logs; variables are not — the add-on ID is public
   anyway, so a variable is appropriate.
+- `scaffold.py --owner` rewrites the `support-page` URL in the workflow, so
+  scaffolded projects point at their own repository.
 - The built-in `GITHUB_TOKEN` needs `contents: write` (already set in the
   workflow) so the release job can attach the package with `gh release upload`.
 - If your account requires 2FA or a verification challenge, do a manual login

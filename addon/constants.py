@@ -1,7 +1,9 @@
 """Single source of truth for names, config keys and defaults."""
 
 ADDON_NAME = "My Addon"
-ADDON_PACKAGE = "my_addon"
+# Anki imports add-ons under the addons21 folder name (numeric AnkiWeb ID in
+# production, a *_dev symlink in development). Derive it at runtime.
+ADDON_PACKAGE = __name__.split(".", maxsplit=1)[0]
 
 CFG_ENABLED = "enabled"
 CFG_GREETING = "greeting"

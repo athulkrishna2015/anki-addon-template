@@ -28,9 +28,11 @@ TOKEN_PACKAGE = "my_addon"
 TOKEN_REPO = "my-addon"
 TOKEN_ID = "1234567890"
 TOKEN_VERSION = "0.1.0"
+TOKEN_OWNER = "your-name"
 
 SKIP_DIRS = {".git", "__pycache__", ".pytest_cache", ".mypy_cache", "node_modules"}
 SKIP_FILE_SUFFIXES = (".ankiaddon", ".zip", ".pyc", ".pyo", ".log")
+SKIP_FILES = {"meta.json", "meta.json.bak", "meta.json.bak.1", "meta.json.bak.2"}
 SKIP_REPLACE_FILES = {"scaffold.py"}
 
 
@@ -43,7 +45,7 @@ def slugify_repo(value: str) -> str:
     return re.sub(r"[^a-zA-Z0-9]+", "-", value.strip()).strip("-").lower() or "my-addon"
 
 
-def build_mapping(name: str, package: str, addon_id: str, version: str) -> dict[str, str]:
+def build_mapping(name: str, package: str, addon_id: str, version: str, owner: str = TOKEN_OWNER) -> dict[str, str]:
     repo = slugify_repo(name)
     slug = "".join(part.capitalize() for part in re.split(r"[^a-zA-Z0-9]+", name) if part)
     mapping = {
@@ -53,6 +55,7 @@ def build_mapping(name: str, package: str, addon_id: str, version: str) -> dict[
         TOKEN_REPO: repo,
         TOKEN_ID: addon_id,
         TOKEN_VERSION: version,
+        TOKEN_OWNER: owner,
     }
     # Replace longest tokens first so shorter ones cannot interfere.
     return dict(sorted(mapping.items(), key=lambda item: len(item[0]), reverse=True))
@@ -61,7 +64,7 @@ def build_mapping(name: str, package: str, addon_id: str, version: str) -> dict[
 def should_skip(path: Path) -> bool:
     if any(part in SKIP_DIRS for part in path.relative_to(TEMPLATE_ROOT).parts):
         return True
-    return path.name in SKIP_REPLACE_FILES or path.name.endswith(SKIP_FILE_SUFFIXES)
+    return path.name in SKIP_FILES or path.name.endswith(SKIP_FILE_SUFFIXES)
 
 
 def rewrite_file(path: Path, mapping: dict[str, str]) -> None:
@@ -121,14 +124,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=TOKEN_ID,
         help="AnkiWeb add-on id (get it by creating the listing first).",
     )
-    parser.add_argument("--version", default="0.1.0", help="Initial version (default: 0.1.0).")
+    parser.add_argument("--version", default=TOKEN_VERSION, help="Initial version (default: 0.1.0).")
+    parser.add_argument("--owner", default=TOKEN_OWNER, help="GitHub owner for the support URL.")
     return parser.parse_args(argv[1:])
 
 
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     package = slugify_package(args.package or args.name)
-    mapping = build_mapping(args.name, package, args.id, args.version)
+    mapping = build_mapping(args.name, package, args.id, args.version, args.owner)
     return scaffold(args.destination, mapping)
 
 
