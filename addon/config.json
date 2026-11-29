@@ -1,0 +1,5 @@
+{
+  "enabled": true,
+  "greeting": "Hello from My Addon",
+  "max_items": 5
+}
