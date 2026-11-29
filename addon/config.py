@@ -1,8 +1,7 @@
 """Read, validate and cache the add-on config.
 
-Anki stores shipped defaults in ``config.json`` and user overrides in
-``meta.json``; ``addonManager.getConfig()`` merges them for us. Never trust the
-raw values — coerce every key before use.
+Writes go through ``config_io.write_pretty_config_preserve_keys`` so an
+incomplete snapshot can never drop keys that already exist on disk.
 """
 
 from __future__ import annotations
@@ -10,13 +9,22 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from .constants import ADDON_PACKAGE, CFG_ENABLED, CFG_GREETING, CFG_MAX_ITEMS, DEFAULTS
+from . import config_io
+from .constants import (
+    ADDON_PACKAGE,
+    CFG_AUTO_CLEAR_LOGS,
+    CFG_CONFIG_VERSION,
+    CFG_DEBUG_LOGGING,
+    CFG_ENABLED,
+    CFG_GREETING,
+    CFG_MAX_ITEMS,
+    DEFAULTS,
+)
 
 _cache: "Settings | None" = None
 
 
 def _manager():
-    # Imported lazily so this module stays import-safe outside Anki (tests).
     from aqt import mw
 
     return mw.addonManager
@@ -24,27 +32,25 @@ def _manager():
 
 def get_raw_config() -> dict[str, Any]:
     try:
-        cfg = _manager().getConfig(ADDON_PACKAGE)
+        config = _manager().getConfig(ADDON_PACKAGE)
     except Exception:
-        cfg = None
-    return dict(cfg) if isinstance(cfg, dict) else {}
+        config = None
+    if isinstance(config, dict) and config:
+        return dict(config)
+    return dict(config_io.read_meta_config() or DEFAULTS)
 
 
 def save_config(config: dict[str, Any]) -> None:
-    _manager().writeConfig(ADDON_PACKAGE, config)
+    config_io.write_pretty_config_preserve_keys(ADDON_PACKAGE, config)
 
 
 def ensure_defaults() -> dict[str, Any]:
-    """Back-fill missing keys and persist the result once."""
-    cfg = get_raw_config()
-    missing = {key: value for key, value in DEFAULTS.items() if key not in cfg}
+    config = get_raw_config()
+    missing = {key: value for key, value in DEFAULTS.items() if key not in config}
     if missing:
-        cfg.update(missing)
-        try:
-            save_config(cfg)
-        except Exception:
-            pass  # read-only install: still return a usable config in memory
-    return cfg
+        config.update(missing)
+        save_config(config)
+    return config
 
 
 def _as_bool(value: Any, default: bool) -> bool:
@@ -74,23 +80,31 @@ class Settings:
     enabled: bool
     greeting: str
     max_items: int
+    debug_logging: bool
+    auto_clear_logs: bool
+    config_version: int
 
 
 def get_settings() -> Settings:
-    """Return cached, typed settings. Hot paths should call this, not getConfig."""
     global _cache
     if _cache is None:
-        cfg = ensure_defaults()
+        config = ensure_defaults()
         _cache = Settings(
-            enabled=_as_bool(cfg.get(CFG_ENABLED), DEFAULTS[CFG_ENABLED]),
-            greeting=_as_str(cfg.get(CFG_GREETING), DEFAULTS[CFG_GREETING]),
-            max_items=_as_int(cfg.get(CFG_MAX_ITEMS), DEFAULTS[CFG_MAX_ITEMS]),
+            enabled=_as_bool(config.get(CFG_ENABLED), DEFAULTS[CFG_ENABLED]),
+            greeting=_as_str(config.get(CFG_GREETING), DEFAULTS[CFG_GREETING]),
+            max_items=_as_int(config.get(CFG_MAX_ITEMS), DEFAULTS[CFG_MAX_ITEMS]),
+            debug_logging=_as_bool(config.get(CFG_DEBUG_LOGGING), DEFAULTS[CFG_DEBUG_LOGGING]),
+            auto_clear_logs=_as_bool(
+                config.get(CFG_AUTO_CLEAR_LOGS), DEFAULTS[CFG_AUTO_CLEAR_LOGS]
+            ),
+            config_version=_as_int(
+                config.get(CFG_CONFIG_VERSION), DEFAULTS[CFG_CONFIG_VERSION], 0, 999
+            ),
         )
     return _cache
 
 
 def refresh_settings() -> Settings:
-    """Re-read the config after the user saves it (wired via setConfigUpdatedAction)."""
     global _cache
     _cache = None
     return get_settings()

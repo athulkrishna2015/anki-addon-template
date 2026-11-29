@@ -1,19 +1,20 @@
 # My Addon — Anki Add-on Template
 
-A batteries-included starting point for Anki 2.1 add-ons, distilled from the
-conventions used by the add-ons in this workspace.
+A batteries-included starting point for Anki 2.1 add-ons, modelled on the
+**AI-Hints** add-on's structure and conventions (the most up-to-date reference
+in this workspace).
 
 It gives you:
 
 | Piece | What it is |
 |-------|------------|
-| `addon/` | The real add-on: entry point, config, logging, settings UI, Anki `manifest.json` |
+| `addon/` | The real add-on: startup, `config_io.py`, `logger.py`, `config_ui/` tabs, hooks, `manifest.json` |
 | `bump.py` | Version bumping (`major` / `minor` / `patch`) keeping `VERSION` + `manifest.json` in sync |
 | `make_ankiaddon.py` | Builds a timestamped `.ankiaddon` ZIP from `addon/` |
 | `scaffold.py` | Turns this template into a fresh, standalone project in one command |
-| `docs/` | Setup, symlink development, configuration, architecture, packaging, AnkiWeb upload, testing |
-| `tests/` | Import-safe unit tests with `aqt` stubs |
-| `.github/workflows/release.yml` | Build + publish to AnkiWeb on a tag or manually |
+| `docs/` | Setup, development, configuration, architecture, storage/logs, packaging, AnkiWeb, testing |
+| `tests/` | Import-safe unit tests with `aqt`/`anki` stubs |
+| `.github/workflows/` | `ci.yml` (tests/build) and `release.yml` (draft-gated publish to AnkiWeb) |
 
 ## Start a new add-on
 
@@ -32,13 +33,17 @@ project is ready to edit. The template folder itself is never modified.
 
 ## Included UX patterns
 
-- **Config dialog** (Settings / Logs / Support tabs) wired to the native
+- **Config dialog** (General / Logs / Support tabs) wired to the native
   **Config** button, with immediate apply via `setConfigUpdatedAction`.
-- **Post-update welcome**: `update_welcome.py` opens the Config dialog on the
-  **Support** tab once per version, tracked in `meta.json` and suppressed when
-  the user ticks "I have supported this add-on" (`supporter_opt_out`).
-- **Defensive bootstrap** with both modern `gui_hooks` and legacy `addHook`
-  examples, and an import-safe config/logging layer for tests.
+- **Post-update welcome**: `config_ui/main_dialog.py` opens the dialog on the
+  **Support** tab once per version, tracked in `meta.json` and suppressed by
+  `supporter_opt_out`.
+- **Logs tab reference**: profile-scoped rotating log, level/search filters,
+  background streaming via `mw.taskman`, copy/clear/open-folder actions.
+- **Defensive bootstrap** showing modern `gui_hooks` and legacy `addHook`, plus
+  merge-safe config writes and an import-safe, testable layout.
+- All callbacks are deliberately minimal **showcase code** — replace them in
+  your generated project.
 
 ## Develop locally (symlink)
 
@@ -76,6 +81,8 @@ python3 make_ankiaddon.py --clean          # remove older packages first
 - [Development workflow & hooks](docs/development.md)
 - [Configuration reference](docs/configuration.md)
 - [Architecture](docs/architecture.md)
+- [Storage & logs](docs/storage.md)
+- [Troubleshooting](docs/troubleshooting.md)
 - [Build & packaging](docs/packaging.md)
 - [Publishing to AnkiWeb](docs/ankiweb.md)
 - [Testing](docs/testing.md)
@@ -84,19 +91,23 @@ python3 make_ankiaddon.py --clean          # remove older packages first
 
 - [ ] Run `scaffold.py`, then `git init` in the new folder.
 - [ ] Edit `addon/constants.py`, `config.json`, `config.md` and `manifest.json`.
-- [ ] Replace the demo callbacks in `addon/main.py`; extend `addon/ui.py` if needed.
+- [ ] Replace the showcase callbacks in `addon/reviewer_hooks.py` and extend `addon/config_ui/` if needed.
 - [ ] Symlink `addon/` into Anki and smoke-test in a real profile.
 - [ ] Run the tests and build the `.ankiaddon`; install it from file to test the package.
 - [ ] Set `ANKIWEB_USERNAME` / `ANKIWEB_PASSWORD` secrets; publish once to get the ID, then set the `ANKIWEB_ADDON_ID` variable ([guide](docs/ankiweb.md)).
-- [ ] Update `changelog.md` and tag `vX.Y.Z` for every release.
+- [ ] Create a draft release first; publishing it fires the release workflow.
+
+Everything under `addon/` is reference/showcase code — no real product features
+are included by design.
 
 ## Conventions to keep
 
-- `__init__.py` stays tiny; it only calls `main.init()`.
+- `__init__.py` is import-safe and only wires startup hooks/UI.
 - Config keys are declared once in `constants.py` and mirrored in `config.json` / `config.md` / docs.
-- Never commit or ship `meta.json`, `user_files/`, logs, secrets or `__pycache__`.
+- Config writes use `config_io.write_pretty_config_preserve_keys`; state files use `atomic_write_json`.
+- Mutable state and logs live in the Anki profile folder, not in `addon/`.
+- Never commit or ship `meta.json*`, logs, secrets, payment QR assets or `__pycache__`.
 - Wrap every optional Anki API in `try/except` — Anki upgrades rename things.
-- All modules remain import-safe outside Anki (no `aqt` imports at module level in `config.py` / `logging.py`).
 
 ## License
 

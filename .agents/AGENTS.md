@@ -1,50 +1,67 @@
-# Conventions for this repository
+# AGENTS.md
 
-## Layout
+Guidance for contributors and AI assistants. This template mirrors the
+**AI-Hints** add-on's structure and conventions; keep them when adapting it.
 
-- `addon/` is the Anki payload. It is the folder that gets symlinked and zipped;
-  `addon/__init__.py` must stay at the archive root.
-- Everything else (docs, tests, `bump.py`, `make_ankiaddon.py`, `scaffold.py`,
-  workflows) is repository tooling and is never shipped.
+## Project layout
 
-## Code rules
+```
+addon/                      # payload, zipped into .ankiaddon
+  __init__.py               # startup on profile_did_open, meta backups, hooks
+  constants.py              # ADDON_NAME/PACKAGE, config keys, DEFAULTS
+  config.py                 # typed cached config; delegates writes to config_io
+  config_io.py              # merge-safe meta.json writes, atomic sidecars, data dir
+  logger.py                 # rotating file log, rebound at profile open
+  reviewer_hooks.py         # hook registration and callbacks
+  config_ui/                # main_dialog.py, tab_*.py, widgets.py
+  config.json / config.md   # shipped defaults + config-editor reference
+  manifest.json / VERSION   # package metadata
+  Support/                  # your own QR images (no payment data shipped)
+docs/                       # index, setup, development, configuration,
+                            # architecture, storage, troubleshooting, packaging,
+                            # ankiweb, testing
+tests/                      # unittest suite with aqt/anki stubs
+.github/workflows/          # ci.yml, release.yml
+.agents/AGENTS.md
+bump.py / make_ankiaddon.py / scaffold.py
+```
 
-1. `addon/__init__.py` only calls `main.init()`. Put hooks and behaviour in
-   `main.py`.
-2. Keep `config.py` and `logging.py` import-safe outside Anki: no module-level
-   `aqt` imports. `main.py` and `ui.py` may import Anki freely.
-3. Config keys/defaults live once in `addon/constants.py`; mirror them in
-   `config.json`, `config.md` and `docs/configuration.md`.
-4. Coerce and clamp every config value in `config.py`; cache a typed `Settings`
-   and call `refresh_settings()` on updates.
-5. Use `__name__.split(".")[0]` (or `addonManager.addonFromModule(__name__)`)
-   for metadata/config calls — works both under a numeric AnkiWeb folder and
-   under a `_dev` symlink.
-6. Wrap optional Anki APIs in `try/except`; support `aqt.gui_hooks` and, where
-   needed, legacy `anki.hooks.addHook`.
-7. One widget per file as the UI grows; `ui.py` wires tabs together.
-8. Defer UI work with `QTimer.singleShot` after `profile_did_open` so startup
-   is not slowed.
-9. Support tab and post-update welcome: `update_welcome.py` marks
-   `last_seen_version` in `meta.json` and respects `supporter_opt_out`.
+## Runtime files
 
-## Never commit or ship
+Config lives in `addon/meta.json`; mutable state and logs live in the profile
+folder `<profile>/my_addon_bin/`. `resolve_data_file()` / `logger._log_path()`
+resolve the paths; `MY_ADDON_DATA_DIR` redirects them in tests. The canonical
+log is `<profile>/my_addon_bin/my_addon.log`, rotated to `.1`–`.3` at profile
+open. `meta.json` is backed up to `.bak`, `.bak.1`, `.bak.2` at startup.
+See [../docs/storage.md](../docs/storage.md).
 
-`addon/meta.json`, `addon/user_files/`, `addon/*.log`, `addon/.tmp-*.json`,
-`__pycache__/`, `*.pyc`, and built `*.ankiaddon` / `*.zip` files.
+## Conventions
 
-## Commands
+- `__init__.py` is import-safe when `mw` is absent; no Anki work at import time.
+- One tab per file under `config_ui/`; `main_dialog.py` wires tabs.
+- Config writes go through `addonManager.writeConfig` or
+  `config_io.write_pretty_config_preserve_keys`. Never `open("meta.json", "w")`.
+- Sidecar JSON uses `atomic_write_json` (temp file + `os.replace`).
+- Log thread identity with `logger.log_context.source`.
+- Wrap optional Anki APIs; support `gui_hooks` and legacy `addHook`; defer UI
+  with `QTimer.singleShot`.
+- Comment-light code; clear names and docstrings preferred.
+- Never commit or ship `meta.json*`, logs, `user_files/`, `.tmp-*`, caches,
+  `*.ankiaddon`, or payment/QR assets from other projects.
+
+## Testing
 
 ```bash
 python3 -m unittest discover -s tests
-python3 bump.py [major|minor|patch|X.Y.Z]
-python3 make_ankiaddon.py [X.Y.Z] [--clean]
-python3 scaffold.py DEST --name "..." --package ... --id ...
 ```
+
+Stubs live in `tests/anki_stubs.py`. Submodules are loaded without executing
+`addon/__init__.py`, so tests need no Anki installation.
 
 ## Release
 
-Tag `vX.Y.Z` and push; `.github/workflows/release.yml` runs tests, builds the
-package, attaches it to the GitHub release and uploads to AnkiWeb. Keep
-`README.md` below 65 535 bytes (it becomes the AnkiWeb description). Use the
-`dry_run` workflow input to rehearse.
+Draft a GitHub release first; publishing it fires `.github/workflows/release.yml`,
+which rebuilds from the tag, attaches the package and uploads to AnkiWeb.
+AnkiWeb secrets: `ANKIWEB_USERNAME` / `ANKIWEB_PASSWORD`; add-on ID variable:
+`ANKIWEB_ADDON_ID` (unset for the first publish). `README.md` must stay under
+65 535 bytes. Use the `dry_run` input to rehearse. Never publish from a branch.

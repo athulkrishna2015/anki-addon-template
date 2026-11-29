@@ -1,5 +1,8 @@
 {
   "enabled": true,
   "greeting": "Hello from My Addon",
-  "max_items": 5
+  "max_items": 5,
+  "debug_logging": false,
+  "auto_clear_logs": true,
+  "config_version": 1
 }

@@ -1,32 +1,52 @@
-"""Minimal in-memory stand-ins for ``aqt``/``anki`` so tests run without Anki."""
+"""In-memory stand-ins for ``aqt``/``anki`` so tests run without Anki."""
 
 from __future__ import annotations
 
 import sys
 import types
 from pathlib import Path
-from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 _FLAG = "_anki_addon_template_stubs_installed"
 
 
+class _StubMeta(type):
+    def __getattr__(cls, name):
+        value = type(name, (_Stub,), {})
+        setattr(cls, name, value)
+        return value
+
+
+class _Stub(metaclass=_StubMeta):
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def __call__(self, *args, **kwargs):
+        return None
+
+    def __getattr__(self, name):
+        value = _Stub()
+        setattr(self, name, value)
+        return value
+
+
 class FakeHook(list):
-    def append(self, item):  # keep the same call style as gui_hooks
-        super().append(item)
+    pass
 
 
 class FakeAddonManager:
-    def __init__(self) -> None:
-        self.config: dict = {}
-        self.meta: dict = {}
-        self.config_actions: dict = {}
-        self.update_actions: dict = {}
+    def __init__(self):
+        self.config = {}
+        self.meta = {}
+        self.config_actions = {}
+        self.update_actions = {}
+        self.writes = []
 
     def getConfig(self, package):
         return dict(self.config)
 
     def writeConfig(self, package, config):
+        self.writes.append((package, dict(config)))
         self.config = dict(config)
 
     def addonMeta(self, package):
@@ -38,6 +58,9 @@ class FakeAddonManager:
     def addonFromModule(self, module_name):
         return module_name.split(".")[0]
 
+    def addonsFolder(self, module_name):
+        return str(ROOT / "addon")
+
     def setConfigAction(self, package, action):
         self.config_actions[package] = action
 
@@ -45,63 +68,63 @@ class FakeAddonManager:
         self.update_actions[package] = action
 
 
+class FakeTaskman:
+    def run_in_background(self, worker, on_done):
+        try:
+            on_done(worker())
+        except Exception as exc:
+            on_done(exc)
+
+
 def install() -> FakeAddonManager:
-    """Install stubs into sys.modules; return the shared fake addonManager."""
     if sys.modules.get(_FLAG):
-        return sys.modules["aqt"].mw.addonManager
+        return sys.modules["aqt"]._fake_manager
 
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
 
     manager = FakeAddonManager()
-    mw = SimpleNamespace(
+    mw = types.SimpleNamespace(
+        _fake_manager=manager,
         addonManager=manager,
-        isVisible=lambda: True,
-        progress=SimpleNamespace(busy=lambda: False),
+        taskman=FakeTaskman(),
+        pm=None,
+        col=None,
     )
 
-    anki = types.ModuleType("anki")
-    anki_hooks = types.ModuleType("anki.hooks")
-    anki_hooks.addHook = lambda *args, **kwargs: None
-    anki_hooks.wrap = lambda old, new, mode="around": old
-    anki_errors = types.ModuleType("anki.errors")
-    anki_errors.NotFoundError = type("NotFoundError", (Exception,), {})
-    anki.hooks = anki_hooks
-    anki.errors = anki_errors
-
     aqt = types.ModuleType("aqt")
-    aqt.mw = mw
+    aqt.mw = None  # import-safe: addon/__init__.py must not run during tests
+    aqt._fake_manager = manager
+    aqt._fake_mw = mw
     qt = types.ModuleType("aqt.qt")
-    for name in (
-        "QAction", "QCheckBox", "QDialog", "QFormLayout", "QHBoxLayout",
-        "QLabel", "QLineEdit", "QPixmap", "QPlainTextEdit", "QPushButton",
-        "QSpinBox", "QTabWidget", "QVBoxLayout", "QWidget",
-    ):
-        setattr(qt, name, type(name, (), {}))
-    qt.QTimer = SimpleNamespace(singleShot=lambda *args, **kwargs: None)
-    aqt.qt = qt
-
+    qt.__getattr__ = lambda name: type(name, (_Stub,), {})
     gui_hooks = types.ModuleType("aqt.gui_hooks")
-    for name in (
-        "profile_did_open", "profile_will_close", "reviewer_will_show",
-        "browser_menus_did_init", "browser_will_show_context_menu",
-        "editor_did_init", "webview_will_set_content",
-    ):
-        setattr(gui_hooks, name, FakeHook())
-    aqt.gui_hooks = gui_hooks
-
+    gui_hooks.__getattr__ = lambda name: FakeHook()
     utils = types.ModuleType("aqt.utils")
-    utils.showInfo = lambda *args, **kwargs: None
+    utils.showInfo = lambda *a, **k: None
+    utils.tooltip = lambda *a, **k: None
+    utils.askUser = lambda *a, **k: True
+    aqt.qt = qt
+    aqt.gui_hooks = gui_hooks
     aqt.utils = utils
 
+    anki = types.ModuleType("anki")
+    hooks = types.ModuleType("anki.hooks")
+    hooks.addHook = lambda *a, **k: None
+    hooks.wrap = lambda old, new, mode="around": old
+    errors = types.ModuleType("anki.errors")
+    errors.NotFoundError = type("NotFoundError", (Exception,), {})
+    anki.hooks = hooks
+    anki.errors = errors
+
     sys.modules.update({
-        "anki": anki,
-        "anki.hooks": anki_hooks,
-        "anki.errors": anki_errors,
         "aqt": aqt,
         "aqt.qt": qt,
         "aqt.gui_hooks": gui_hooks,
         "aqt.utils": utils,
+        "anki": anki,
+        "anki.hooks": hooks,
+        "anki.errors": errors,
     })
     sys.modules[_FLAG] = True
     return manager

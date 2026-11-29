@@ -2,44 +2,39 @@
 
 ## Unit tests (no Anki required)
 
-`tests/` installs minimal `aqt` / `anki` stubs before importing add-on modules,
-so the pure logic can be tested anywhere.
+`tests/anki_stubs.py` installs minimal `aqt`/`anki` stand-ins. Submodules are
+loaded without executing `addon/__init__.py`, so no Anki or Qt is needed.
 
 ```bash
 python3 -m unittest discover -s tests
 ```
 
-Cover at least:
+The suite covers version bumping, packaging/filtering, config coercion,
+merge-safe writes, profile-scoped paths, the post-update welcome helpers, and
+scaffold placeholder replacement.
 
-- `bump.py` — version parsing, increment rules, explicit version, two-file sync.
-- `make_ankiaddon.py` — artifact naming, gitignore filtering, exclusion of
-  `meta.json` / logs, `__init__.py` at the ZIP root.
-- `config.py` — coercion of booleans/ints/strings, defaults back-fill, cache
-  invalidation via `refresh_settings()`.
-- `scaffold.py` — placeholder replacement and that the template is untouched.
-
-## Import-safety / syntax check
+## Import-safety / syntax
 
 ```bash
-python3 -c "import ast, pathlib; [ast.parse(p.read_text(encoding='utf-8')) for p in pathlib.Path('addon').glob('*.py')]"
+python3 -c "import ast, pathlib; [ast.parse(p.read_text()) for p in pathlib.Path('addon').rglob('*.py')]"
 ```
 
-Keep `config.py` and `logging.py` free of module-level `aqt` imports so this
-works; put Anki imports in `main.py` / `ui.py`.
+`addon/__init__.py` guards `mw`, so the package can be imported outside Anki.
+`config_io.py` and `logger.py` import Anki lazily inside functions.
 
 ## Live Anki smoke test
 
 1. Symlink `addon/` into `addons21` (see [setup.md](setup.md)).
-2. Restart Anki; open **Tools → Add-ons** and confirm the Config button works.
-3. Change a setting in the Settings tab, Save, and confirm it applies without
-   a restart (`setConfigUpdatedAction` → `refresh_settings`).
-4. Review a few cards; check the log file in `addon/user_files/`.
-5. Bump the version, restart, and confirm the Support tab opens once, and that
-   ticking "I have supported this add-on" suppresses it on the next update.
-6. Build the `.ankiaddon`, install it from file, and repeat the basic checks.
+2. Restart Anki; open **Tools → Add-ons → My Addon → Config** and check the
+   General, Logs and Support tabs.
+3. Edit a setting, Save, confirm it applies without restart.
+4. Check the log path shown in the Logs tab and that Copy/Clear/Open Folder work.
+5. Bump the version, restart, confirm the Support tab opens once, and that the
+   supporter checkbox suppresses it afterwards.
+6. Build the `.ankiaddon`, install from file, and repeat the basic checks.
 
 ## CI
 
-The release workflow runs the unit tests before building. The example in this
-template does not need a real Anki installation because the stubs are
-self-contained; add real `aqt` imports only for integration jobs.
+`.github/workflows/ci.yml` runs the tests, syntax checks, a package-shape
+assertion (`__init__.py` at ZIP root, no `meta.json`/logs) and the README size
+check on pushes, PRs and manual runs.

@@ -78,31 +78,39 @@ new one.
 | File | Trigger | What it does |
 |------|---------|--------------|
 | `.github/workflows/ci.yml` | push to `main`/`master`, PR, manual | unit tests, syntax check, build-shape check, README size check |
-| `.github/workflows/release.yml` | `v*` tag, published release, manual | tests → build `.ankiaddon` → attach to GitHub release → upload to AnkiWeb |
+| `.github/workflows/release.yml` | published GitHub release, manual | validate ref → tests → rebuild from tag → attach → upload to AnkiWeb |
 
-### Manual / rehearsal run
+### Draft → publish gate (recommended)
 
-**Actions → Build and upload to AnkiWeb → Run workflow**:
-
-- `version`: optional explicit version (leave blank to auto-bump patch).
-- `dry_run`: tick it to build and validate **without** publishing. The
-  AnkiWeb job is skipped; everything else still runs.
-
-### Tagged release (recommended)
+A tag alone does **not** publish. Create a draft release, inspect it, then
+publish — that is the only gate before an irreversible AnkiWeb upload:
 
 ```bash
 python3 -m unittest discover -s tests
 python3 bump.py patch
 # update changelog.md
 git add . && git commit -m "Release v0.1.1"
-git tag v0.1.1
+git tag -a v0.1.1 -m "My Addon v0.1.1"
 git push origin main --tags
+gh release create v0.1.1 --title "My Addon v0.1.1" --notes "..." --draft
+gh release edit v0.1.1 --draft=false   # fires the workflow
 ```
 
-The workflow derives `0.1.1` from the tag, forces that version into
-`manifest.json`, builds the package, attaches it to the GitHub release, and
-uploads it to AnkiWeb. The `tags` input is **space-separated** (`anki
+CI derives `0.1.1` from the tag, forces that version into `manifest.json`,
+builds the package, attaches it to the release and uploads it to AnkiWeb. Do
+not attach an asset yourself. The `tags` input is **space-separated** (`anki
 productivity`), not comma-separated.
+
+### Rehearse / re-run
+
+**Actions → Release → Run workflow** with a `tag` input:
+
+| `tag` | `dry_run` | Result |
+|-------|-----------|--------|
+| existing release tag (e.g. `v0.1.1`) | off | rebuild, re-attach, re-upload |
+| existing release tag | on | tests + build only; nothing published |
+| branch (e.g. `main`) | on | rehearsal from the branch; tree version used |
+| branch | off | refused — nothing is published off an untagged commit |
 
 ### Manual upload fallback
 

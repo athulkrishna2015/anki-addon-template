@@ -2,90 +2,69 @@
 
 ## Iteration loop
 
-1. Edit a file under `addon/`.
-2. In Anki: **Tools → Add-ons → Reload** (or restart Anki).
-3. Run `python3 -m unittest discover -s tests`.
-4. Before a release: `python3 make_ankiaddon.py`, install the package from file
-   in a clean profile, and smoke-test there.
+1. Edit a file in `addon/`.
+2. **Tools → Add-ons → Reload** (or restart Anki).
+3. `python3 -m unittest discover -s tests`.
+4. Before release: build and install the `.ankiaddon` in a clean profile.
 
-Because the symlink points at the live source, there is no copy step.
+## Conventions (mirroring AI-Hints)
 
-## Code standards
+- **Separate source from payload.** Only `addon/` is shipped; docs/tests/scripts live outside.
+- **Import-safe entry point.** `addon/__init__.py` guards `mw` so submodules
+  can be imported in tests without Anki. Anki-only imports belong in modules
+  loaded from that guard.
+- **One tab per file** under `config_ui/`; `main_dialog.py` wires tabs.
+- **Config writes are merge-safe.** Use `addonManager.writeConfig` (default) or
+  `config_io.write_pretty_config_preserve_keys`. Never hand-write `meta.json`
+  with `open(..., "w")` — a truncation race can destroy the user's config.
+- **Atomic sidecar writes.** Mutable JSON state uses `atomic_write_json`
+  (temp file + `os.replace`). State lives in the profile, not in the add-on.
+- **Log context.** Set `logger.log_context.source` in worker threads; the
+  `ContextFilter` prefixes records so the Logs tab can tell them apart.
+- **Comment-light code.** Prefer clear names and docstrings over inline noise.
+- **Defensive APIs.** Wrap optional Anki APIs in `try/except`; support both
+  `gui_hooks` and legacy `addHook`. Defer UI work with `QTimer.singleShot`.
+- **Never ship state.** `meta.json`, logs, `user_files/`, `__pycache__` and
+  `.tmp-*` are gitignored and excluded from the package.
 
-- **Import-safe modules.** `config.py` and `logging.py` must not import `aqt`
-  at module level; Anki-only imports belong in `main.py` and `ui.py`. This keeps
-  tests and syntax checks running outside Anki.
-- **Tiny entry point.** `addon/__init__.py` only calls `main.init()`. Keep all
-  behaviour in named modules so one failure is easy to find.
-- **Defensive API use.** Wrap optional Anki APIs in `try/except` or guard with
-  `hasattr`. Anki renames Qt enums and hooks between releases.
-- **One config contract.** Keys, labels and defaults live in `constants.py`;
-  `config.json`, `config.md` and `docs/configuration.md` mirror them.
-- **Never trust config.** Coerce every value in `config.py` (`_as_bool`,
-  `_as_int`, `_as_str`) and clamp numbers.
-- **Log user-visible actions.** Use `get_logger()` / `log()` from `logging.py`;
-  pass `exc_info=True` on error paths when you are inside an `except` block.
-- **One widget per file** once the UI grows; `ui.py` should stay a thin shell
-  that wires tabs together.
-- **Never ship state.** `meta.json`, `user_files/`, `*.log`, `.tmp-*` and
-  `__pycache__` are gitignored and excluded from the package.
-
-## Hook APIs cheat sheet
-
-Modern Anki prefers `gui_hooks`; the legacy `addHook` still works and is common
-in the add-ons in this workspace.
+## Hooks cheat sheet
 
 ```python
 from aqt import gui_hooks
 from anki.hooks import addHook
 
-gui_hooks.profile_did_open.append(on_profile_did_open)   # modern
-addHook("showQuestion", on_show_question)                # legacy
+gui_hooks.profile_did_open.append(on_profile_loaded)
+addHook("showQuestion", on_show_question)
 ```
 
-Frequently used hooks/events in this repo:
+| Hook | Fires |
+|------|-------|
+| `gui_hooks.profile_did_open` | profile loaded |
+| `gui_hooks.profile_will_close` | profile closing |
+| `showQuestion` / `showAnswer` | card shown (legacy) |
+| `gui_hooks.reviewer_will_show` | reviewer built |
+| `gui_hooks.browser_menus_did_init` | browser menu ready |
+| `gui_hooks.editor_did_init` | editor created |
 
-| Hook | When it fires |
-|------|---------------|
-| `gui_hooks.profile_did_open` | A profile is loaded |
-| `showQuestion` | A question is shown during review (legacy) |
-| `showAnswer` | An answer is shown (legacy) |
-| `gui_hooks.reviewer_will_show` | Reviewer widget is built |
-| `gui_hooks.browser_menus_did_init` | Browser menu bar is ready |
-| `gui_hooks.browser_will_show_context_menu` | Browser context menu |
-| `gui_hooks.editor_did_init` | Editor widget is created |
-| `gui_hooks.webview_will_set_content` | Before web content is injected |
+## Config migration
 
-Use `aqt.gui_hooks` (callbacks take explicit arguments) for new code, and
-`anki.hooks.addHook` / `wrap` only when the equivalent `gui_hooks` entry does
-not exist.
+Increment `config_version` in `constants.DEFAULTS` and add a step to
+`on_profile_loaded` in `addon/__init__.py` for existing users, then write the
+config back with `mw.addonManager.writeConfig`. Log the migration.
 
-## Config wiring
+## Release flow
 
-- Ship defaults in `addon/config.json`.
-- Register the native Config button:
-  `mw.addonManager.setConfigAction(__name__, open_settings)`.
-- Apply edits immediately:
-  `mw.addonManager.setConfigUpdatedAction(__name__, on_config_updated)` where
-  `on_config_updated()` calls `refresh_settings()`.
-- Avoid underscore-prefixed config keys — Anki reserves those.
-- `config.md` is shown by Anki's built-in config editor; keep it short.
-
-Avoid hard-coding the package name for metadata calls. Use `__name__.split(".")[0]`
-so the same code works under the numeric AnkiWeb folder in production and under
-a `_dev` symlink in development.
-
-## Git flow for a release
+Commits go on the default branch. Bump and build locally to sanity-check, add a
+changelog entry, then:
 
 ```bash
-python3 -m unittest discover -s tests
-python3 bump.py patch                     # or minor / major
-# update changelog.md
 git add . && git commit -m "Release v0.1.1"
-git tag v0.1.1
+git tag -a v0.1.1 -m "My Addon v0.1.1"
 git push origin main --tags
+gh release create v0.1.1 --title "My Addon v0.1.1" --notes "..." --draft
+gh release edit v0.1.1 --draft=false     # this fires the workflow
 ```
 
-The tag triggers `.github/workflows/release.yml`, which builds the package and
-uploads it to AnkiWeb (see [ankiweb.md](ankiweb.md)). If you build manually,
-pass the same version to `make_ankiaddon.py` so the manifest and the tag agree.
+Draft first: publishing is the only gate before an irreversible AnkiWeb upload.
+CI derives the version from the tag and attaches the built package — do not
+attach an asset yourself. See [ankiweb.md](ankiweb.md).

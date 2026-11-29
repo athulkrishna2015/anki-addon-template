@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
+import os
+import sys
 import tempfile
+import types
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -11,12 +15,39 @@ from pathlib import Path
 import anki_stubs
 
 manager = anki_stubs.install()
+ROOT = anki_stubs.ROOT
+AQ = sys.modules["aqt"]
+
+# Load submodules without executing addon/__init__.py startup.
+package = types.ModuleType("addon")
+package.__path__ = [str(ROOT / "addon")]
+sys.modules["addon"] = package
+
+
+def load(name: str, path: Path | None = None):
+    full = f"addon.{name}"
+    source = path or (ROOT / "addon" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(full, source)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[full] = module
+    spec.loader.exec_module(module)
+    return module
+
 
 import bump  # noqa: E402
 import make_ankiaddon as packaging  # noqa: E402
 import scaffold  # noqa: E402
-from addon import config as addon_config  # noqa: E402
-from addon import update_welcome  # noqa: E402
+
+constants = load("constants")
+config = load("config")
+config_io = load("config_io")
+logger_mod = load("logger")
+
+ui_package = types.ModuleType("addon.config_ui")
+ui_package.__path__ = [str(ROOT / "addon" / "config_ui")]
+ui_package.ADDON_PACKAGE = constants.ADDON_PACKAGE
+sys.modules["addon.config_ui"] = ui_package
+main_dialog = load("config_ui.main_dialog", ROOT / "addon" / "config_ui" / "main_dialog.py")
 
 
 class TestBump(unittest.TestCase):
@@ -48,9 +79,7 @@ class TestBump(unittest.TestCase):
 
 class TestPackaging(unittest.TestCase):
     def test_artifact_names(self):
-        zip_name, final = packaging.artifact_names(
-            "my_addon", "1.0.0", datetime(2026, 1, 2, 3, 4)
-        )
+        zip_name, final = packaging.artifact_names("my_addon", "1.0.0", datetime(2026, 1, 2, 3, 4))
         self.assertEqual(zip_name, "my_addon_v1.0.0_202601020304.zip")
         self.assertEqual(final, "my_addon_v1.0.0_202601020304.ankiaddon")
 
@@ -63,45 +92,92 @@ class TestPackaging(unittest.TestCase):
 
 class TestConfig(unittest.TestCase):
     def setUp(self):
-        manager.config = {}
-        addon_config.refresh_settings()
+        AQ.mw = AQ._fake_mw
+        manager.config = dict(constants.DEFAULTS)
+        manager.writes = []
+        config.refresh_settings()
+
+    def tearDown(self):
+        AQ.mw = None
 
     def test_defaults(self):
-        settings = addon_config.get_settings()
+        settings = config.get_settings()
         self.assertTrue(settings.enabled)
         self.assertEqual(settings.greeting, "Hello from My Addon")
         self.assertEqual(settings.max_items, 5)
+        self.assertFalse(settings.debug_logging)
+        self.assertTrue(settings.auto_clear_logs)
 
     def test_coercion_and_clamping(self):
-        manager.config = {"enabled": "no", "greeting": 123, "max_items": 999}
-        settings = addon_config.refresh_settings()
+        manager.config = {
+            "enabled": "no",
+            "greeting": 123,
+            "max_items": 999,
+            "debug_logging": "yes",
+            "auto_clear_logs": 0,
+            "config_version": 1,
+        }
+        settings = config.refresh_settings()
         self.assertFalse(settings.enabled)
         self.assertEqual(settings.greeting, "Hello from My Addon")
         self.assertEqual(settings.max_items, 50)
+        self.assertTrue(settings.debug_logging)
+        self.assertFalse(settings.auto_clear_logs)
 
     def test_ensure_defaults_fills_missing_keys(self):
         manager.config = {"greeting": "Hi"}
-        cfg = addon_config.ensure_defaults()
-        self.assertEqual(cfg["greeting"], "Hi")
-        self.assertTrue(cfg["enabled"])
-        self.assertEqual(cfg["max_items"], 5)
+        merged = config.ensure_defaults()
+        self.assertEqual(merged["greeting"], "Hi")
+        self.assertTrue(merged["enabled"])
+        self.assertEqual(merged["max_items"], 5)
+        self.assertTrue(manager.writes, "missing keys must be persisted")
+
+
+class TestConfigIO(unittest.TestCase):
+    def test_atomic_write_and_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            config_io.atomic_write_json(str(path), {"n": 1})
+            self.assertEqual(config_io.read_json_file(str(path)), {"n": 1})
+
+    def test_data_dir_override(self):
+        env_key = f"{constants.ADDON_PACKAGE.upper()}_DATA_DIR"
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ[env_key] = tmp
+            try:
+                folder = config_io.addon_data_dir()
+                self.assertTrue(folder.endswith(f"{constants.ADDON_PACKAGE}_bin"))
+                path = logger_mod._log_path()
+                self.assertTrue(path.endswith(f"{constants.ADDON_PACKAGE}.log"))
+            finally:
+                os.environ.pop(env_key, None)
+
+    def test_preserve_merge_keeps_existing_keys(self):
+        from unittest.mock import patch
+
+        AQ.mw = AQ._fake_mw
+        manager.config = {}
+        try:
+            with patch.object(config_io, "read_meta_config", return_value={"kept": "yes", "greeting": "old"}):
+                config_io.write_pretty_config_preserve_keys(
+                    constants.ADDON_PACKAGE, {"greeting": "new"}
+                )
+            self.assertEqual(manager.config["kept"], "yes")
+            self.assertEqual(manager.config["greeting"], "new")
+        finally:
+            AQ.mw = None
 
 
 class TestUpdateWelcome(unittest.TestCase):
-    def setUp(self):
-        manager.meta = {}
-
-    def test_shown_once_per_version(self):
-        self.assertTrue(update_welcome.should_show_welcome())
-        update_welcome.mark_welcome_seen()
-        self.assertFalse(update_welcome.should_show_welcome())
-        self.assertEqual(
-            manager.meta["last_seen_version"], update_welcome._current_version()
-        )
+    def test_welcome_once_per_version(self):
+        self.assertTrue(main_dialog.welcome_needed({}))
+        meta = {}
+        main_dialog.mark_welcome_seen(meta)
+        self.assertEqual(meta["last_seen_version"], main_dialog._current_version())
+        self.assertFalse(main_dialog.welcome_needed(meta))
 
     def test_supporter_opt_out(self):
-        manager.meta = {"supporter_opt_out": True}
-        self.assertFalse(update_welcome.should_show_welcome())
+        self.assertFalse(main_dialog.welcome_needed({"supporter_opt_out": True}))
 
 
 class TestScaffold(unittest.TestCase):

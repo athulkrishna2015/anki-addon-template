@@ -1,68 +1,55 @@
 # Configuration reference
 
-## How Anki stores config
-
-Anki merges two files for you:
+## Where values live
 
 | File | Role |
 |------|------|
-| `addon/config.json` | Shipped defaults. Included in the `.ankiaddon`. |
-| `addon/meta.json` | Per-user overrides written by Anki. **Never commit or ship it.** |
+| `addon/config.json` | shipped defaults (committed, packaged) |
+| `addon/meta.json` | Anki-managed user overrides (never commit or ship) |
+| `addon/constants.py` | keys + `DEFAULTS` (single source of truth) |
+| `addon/config.md` | reference shown by Anki's config editor |
 
-`mw.addonManager.getConfig(package)` returns the merged dictionary,
-`writeConfig(package, cfg)` writes the user overrides. `config.py` wraps both
-and caches a typed `Settings` object for hot paths.
+`mw.addonManager.getConfig(package)` merges defaults and user overrides.
+`config.py` wraps it, coerces every value and caches a frozen `Settings`.
+Writes go through `config_io.write_pretty_config_preserve_keys`, which merges
+onto the on-disk config so an incoming snapshot can never drop existing keys.
 
-`addon/config.md` is a short human-readable reference that Anki displays in the
-built-in config editor. Keep it in sync with `config.json`.
-
-## Shipped defaults (`addon/config.json`)
+## Shipped defaults
 
 ```json
 {
   "enabled": true,
   "greeting": "Hello from My Addon",
-  "max_items": 5
+  "max_items": 5,
+  "debug_logging": false,
+  "auto_clear_logs": true,
+  "config_version": 1
 }
 ```
 
 ## Keys
 
-### `enabled` — boolean, default `true`
+- `enabled` (bool, `true`) — demo hook on/off.
+- `greeting` (string) — example text.
+- `max_items` (int, `5`, clamped `0..50`) — example numeric option.
+- `debug_logging` (bool, `false`) — set the logger to DEBUG; controlled by the
+  Logs tab checkbox.
+- `auto_clear_logs` (bool, `true`) — clear the current log at profile open;
+  controlled by the Logs tab checkbox.
+- `config_version` (int, `1`) — internal migration marker; do not expose it in
+  the UI.
 
-Turns the example hook behaviour on and off without disabling the add-on.
-Accepts `true/false`, `1/0` and common string forms (`"yes"`, `"off"`).
+## Validation
 
-### `greeting` — string, default `"Hello from My Addon"`
+Booleans accept native bools, numbers and strings (`yes`, `off`, …). Integers
+are clamped; wrong types fall back to the declared default. `ensure_defaults()`
+back-fills missing keys and persists once. Avoid underscore-prefixed keys —
+Anki reserves them.
 
-Example text. Replace it with a real option as you build your add-on.
+## Adding a key
 
-### `max_items` — integer, default `5`
-
-Example numeric option. Clamped to `0..50`; invalid values fall back to `5`.
-
-## Validation rules
-
-`config.py` never trusts raw JSON:
-
-- Unknown / stale keys are harmless; `ensure_defaults()` back-fills every
-  missing key and persists once.
-- Booleans accept native bools, numbers and strings.
-- Integers are clamped to a safe range.
-- Strings fall back to the declared default when the wrong type is supplied.
-
-## Changing settings
-
-- **Recommended:** **Tools → Add-ons → My Addon → Config** → Settings tab →
-  Save. The dialog writes the full dict and calls `refresh_settings()`, so the
-  change applies immediately.
-- **Manually:** View Files → `meta.json` → edit the `"config"` object. Do not
-  use underscore-prefixed keys.
-
-## Adding a new option
-
-1. Add a key constant and its default to `addon/constants.py` (`DEFAULTS`).
-2. Mirror it in `addon/config.json`.
-3. Add a field to the `Settings` dataclass and a coercion line in `get_settings()`.
-4. Add a widget to `SettingsTab` in `addon/ui.py` and include it in `values()`.
-5. Document it in `addon/config.md` and this file.
+1. Add the constant and default to `addon/constants.py`.
+2. Mirror it in `config.json` and `config.md`.
+3. Add a field to `Settings` and a coercion in `config.py`.
+4. Add a widget to `config_ui/tab_general.py` (built from `DEFAULTS`).
+5. Document it here and in `config.md`.

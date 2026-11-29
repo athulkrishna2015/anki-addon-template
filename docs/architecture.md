@@ -4,69 +4,78 @@
 
 ```
 anki / aqt
-   │  addonManager (config + meta), gui_hooks, anki.hooks
+   │  addonManager (config + meta), gui_hooks, taskman
    ▼
 addon/
-   __init__.py   -> calls main.init() at import time
-   main.py       -> registers hooks, config callbacks and the Config action
-   config.py     -> typed, cached, validated config (no aqt at module level)
-   constants.py  -> names, config keys, DEFAULTS (single source of truth)
-   logging.py    -> rotating file log + in-memory ring (no aqt at module level)
-   ui.py         -> QDialog with Settings and Logs tabs
+   __init__.py        entry point; startup on profile_did_open
+   config.py          typed, cached config; delegates writes to config_io
+   config_io.py       merge-safe meta.json writes, atomic sidecar writes, data dir
+   logger.py          rotating file log, rebound to the profile path at startup
+   reviewer_hooks.py  hook registration and demo callbacks
+   config_ui/
+      __init__.py     init_config_ui(): Config action + welcome/close hooks
+      main_dialog.py  Settings dialog + post-update Support welcome
+      tab_general.py  config keys built from DEFAULTS
+      tab_logs.py     streamed, filtered log viewer (background thread)
+      tab_support.py  support links + supporter opt-out
+      widgets.py      NoWheelComboBox
 ```
 
-## Bootstrap sequence
+## Startup sequence
 
-1. Anki imports `addon/__init__.py` when the profile is loaded.
-2. `__init__.py` calls `main.init()`.
-3. `init()` appends callbacks to `gui_hooks`, registers the legacy
-   `showQuestion` hook, wires `setConfigUpdatedAction`, and installs the
-   Config button action from `ui.py`.
-4. `config.get_settings()` lazily merges defaults with user overrides and
-   caches a frozen `Settings` object.
-5. When the user saves in the dialog, `save_config()` writes `meta.json`,
-   `refresh_settings()` invalidates the cache, and the `setConfigUpdatedAction`
-   callback applies the change immediately.
+1. Anki imports `addon/__init__.py` (before a profile may be open). It records
+   `ADDON_PACKAGE` and only continues if `mw.addonManager` exists.
+2. `gui_hooks.profile_did_open` → `on_profile_loaded`:
+   - `logger.rebind_file_logging()` attaches the file handler at the current
+     profile-scoped path and rolls over the previous session's log.
+   - `meta.json` is rotated to `.bak` (keeping `.bak.1`/`.bak.2`).
+   - `auto_clear_logs` clears the current log; `debug_logging` sets the level.
+   - a delayed `QTimer.singleShot(2000, ...)` hook runs startup work.
+3. `init_hooks()` registers reviewer hooks and `setConfigUpdatedAction`.
+4. `init_config_ui()` registers the Config button, the update-welcome check and
+   a shutdown hook that closes the dialog.
+5. `gui_hooks.profile_will_close` closes the dialog and stops timers.
 
-## Data flow (example demo hook)
+## Data flow
 
 ```
-showQuestion / profile_did_open
-        │
-        ▼
-get_settings()  ── cache hit ──► Settings(enabled, greeting, max_items)
-        │
-        ├─ enabled == False ──► return (no work)
-        ▼
-log(...)  ──► rotating file (user_files/my_addon.log) + in-memory ring
-        │
-        ▼
-Logs tab renders snapshot()
+reviewer hook / UI
+      │
+      ▼
+config.get_settings() ── cached Settings(enabled, greeting, ...)
+      │
+      ▼
+logger / logger.log_context  ──► <profile>/my_addon_bin/my_addon.log
+      │                                  │
+      │                                  ▼
+      │                          config_ui/tab_logs.py (stream, filter, render)
+      ▼
+config_io.write_pretty_config_preserve_keys → addonManager.writeConfig → meta.json
 ```
 
 ## Anki APIs used
 
 | API | Purpose |
 |-----|---------|
-| `mw.addonManager.getConfig / writeConfig` | read / persist config |
-| `mw.addonManager.setConfigAction` | point the Config button at `open_settings` |
-| `mw.addonManager.setConfigUpdatedAction` | re-read config after an edit |
-| `mw.addonManager.addonMeta / writeAddonMeta` | add-on metadata (supporter flags, etc.) |
-| `aqt.gui_hooks.profile_did_open` | profile-load callback |
-| `anki.hooks.addHook("showQuestion", ...)` | legacy reviewer callback |
-| `aqt.qt` widgets | settings dialog |
-| `user_files/` | Anki-preserved folder for logs and state |
+| `mw.addonManager.getConfig / writeConfig` | config read / canonical write |
+| `setConfigAction` | Config button opens our dialog |
+| `setConfigUpdatedAction` | refresh cache after an edit |
+| `addonMeta / writeAddonMeta` | supporter opt-out, `last_seen_version` |
+| `addonsFolder`, `mw.pm.profileFolder()` | add-on dir vs profile-scoped data dir |
+| `mw.taskman.run_in_background` | log streaming off the GUI thread |
+| `gui_hooks.profile_did_open / profile_will_close` | startup / shutdown |
+| `anki.hooks.addHook` | legacy reviewer hooks |
+| `aqt.qt` | dialog widgets |
 
 ## Why `__name__` matters
 
-Anki imports the add-on under the folder name in `addons21` — the numeric
-AnkiWeb ID in production, or your `_dev` symlink name in development. Metadata
-and config calls must use `__name__.split(".")[0]` (as the template does) so
-the same code works in both places. See [setup.md](setup.md#the-numeric-id-caveat).
+Anki imports the add-on under the `addons21` folder name — the numeric AnkiWeb
+ID in production or a `_dev` symlink in development. Use
+`__name__.split(".")[0]` (or `addonManager.addonFromModule(__name__)`) for
+metadata/config calls so both environments work. See
+[setup.md](setup.md#develop-locally-symlink).
 
 ## Packaging boundary
 
-Only `addon/` is zipped, with `addon/__init__.py` at the archive root. Anything
-else in the repository (docs, tests, scripts, `.git`) is not shipped. Runtime
-state and caches are filtered by `.gitignore` rules plus a short hard-coded
-deny-list in `make_ankiaddon.py`. See [packaging.md](packaging.md).
+Only `addon/` is zipped, with `addon/__init__.py` at the archive root. See
+[packaging.md](packaging.md) and [storage.md](storage.md).
