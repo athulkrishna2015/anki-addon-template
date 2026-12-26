@@ -41,6 +41,11 @@ Only `addon/` is zipped, with `__init__.py` at the **archive root**.
 
 ## Smoke-test
 
+Local builds are for smoke-testing only. Release assets and AnkiWeb uploads
+are produced exclusively by the Release workflow from the published tag —
+never attach or upload a locally built `.ankiaddon` by hand (local builds
+also bump `VERSION`/`manifest.json`, which would drift from the tag).
+
 1. `python3 make_ankiaddon.py`.
 2. Anki → **Tools → Add-ons → Install from file…**.
 3. Restart; check the Config dialog, Logs tab and Support tab.

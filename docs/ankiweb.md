@@ -93,7 +93,9 @@ python3 bump.py patch
 # update changelog.md
 git add . && git commit -m "Release v0.1.1"
 git tag -a v0.1.1 -m "My Addon v0.1.1"
-git push origin main --tags
+git push origin main --tags   # push the tag BEFORE drafting: a draft created
+                              # without it has only a provisional tag ref and
+                              # cannot be rehearsed/built exactly
 gh release create v0.1.1 --title "My Addon v0.1.1" --notes "..." --draft
 gh release edit v0.1.1 --draft=false   # fires the workflow
 ```
@@ -114,7 +116,11 @@ productivity`), not comma-separated.
 | branch (e.g. `main`) | on | rehearsal from the branch; tree version used |
 | branch | off | refused — nothing is published off an untagged commit |
 
-### Manual upload fallback
+### Manual upload fallback (last resort)
+
+The Release workflow is the only supported way to build a release package
+and upload it to AnkiWeb. Use this path only if GitHub Actions or the
+`ankiweb-api` action is unavailable, and rebuild from the tagged commit:
 
 1. `python3 make_ankiaddon.py 1.0.0`.
 2. <https://ankiweb.net/shared/upload> → **Update an existing add-on**.
